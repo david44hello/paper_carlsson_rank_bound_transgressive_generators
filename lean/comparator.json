@@ -1,0 +1,27 @@
+{
+  "challenge_module": "RegistryChallenge",
+  "solution_module": "RegistrySolution",
+  "definition_names": [],
+  "theorem_names": [
+    "CarlssonOddPrime.Paper.corollary_4_2_deep_module",
+    "CarlssonOddPrime.Paper.theorem_4_3_upper_penultimate",
+    "CarlssonOddPrime.Paper.theorem_4_4_weight_bound",
+    "CarlssonOddPrime.Paper.theorem_4_6_splitting_gap",
+    "CarlssonOddPrime.Paper.corollary_5_2_module_one",
+    "CarlssonOddPrime.Paper.theorem_5_4_excess_weight",
+    "CarlssonOddPrime.Paper.lemma_5_5_digits_layers",
+    "CarlssonOddPrime.Paper.theorem_5_6_digits_main",
+    "CarlssonOddPrime.Paper.theorem_5_7_joint_main",
+    "CarlssonOddPrime.Paper.theorem_7_1_exterior_freeness",
+    "CarlssonOddPrime.Paper.corollary_7_4_shifted_degree",
+    "CarlssonOddPrime.Paper.proposition_7_5_cyclic_norm",
+    "CarlssonOddPrime.Paper.theorem_10_3_uniform_threshold",
+    "CarlssonOddPrime.Paper.theorem_10_4_cost_threshold"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Classical.choice",
+    "Quot.sound"
+  ],
+  "enable_nanoda": true
+}

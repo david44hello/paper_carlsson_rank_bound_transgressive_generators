@@ -1,0 +1,390 @@
+-- Copyright (C) Dave Goel 2026--now. See LICENSE.
+module
+
+public import Mathlib.Algebra.DirectSum.Internal
+public import Mathlib.Algebra.Module.LinearMap.End
+public import Mathlib.Algebra.Order.BigOperators.Group.Finset
+public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Nat.Digits.Defs
+public import Mathlib.Data.Nat.Log
+public import Mathlib.LinearAlgebra.Dimension.Finrank
+public import Mathlib.LinearAlgebra.Dual.Defs
+public import Mathlib.LinearAlgebra.Quotient.Basic
+public import Mathlib.RingTheory.Adjoin.Basic
+
+@[expose] public section
+
+/-!
+# Shared Definitions for Odd-Prime Carlsson Rank Bounds
+
+This module defines all mathematical objects appearing in the compared statements:
+1. Base-`p` digit sums, excess digit-sum functionals, and joint layer sums (Section 5).
+2. Finite-dimensional modules over the truncated polynomial algebra
+   `k[x_1, ..., x_h] / (x_1^p, ..., x_h^p)`, radical powers `J^t V`, layer dimensions,
+   and down-sets in `{0, ..., p-1}^l` (Sections 4--5).
+3. Supercommutative `ℕ`-graded algebras with a multiplicative ascending filtration
+   and even `p`-th power stability (Sections 4--5).
+4. Bounded `ℤ`-graded complexes over `k[t]/(t^p)` with cyclic norm homotopy identities,
+   and graded exterior-algebra modules for rank-one freeness detection (Section 7).
+5. Uniform cyclic norm rank bound helper `B(q) = ⌊(q + 1)^2 / 4⌋` (Section 10).
+-/
+
+namespace CarlssonOddPrime
+
+/-! ### 1. Base-`p` digit sums and numerical test functionals -/
+
+/-- Sum of the base-`p` digits of `j`, denoted `σ_p(j)` in Section 5.3. -/
+def digitSum (p j : ℕ) : ℕ :=
+  (Nat.digits p j).sum
+
+/-- The finite digit-sum test functional
+`∑_{j=0}^{m-1} max(0, σ_p(j) - p + 2)` of Theorem 5.6. -/
+def digitExcessSum (p m : ℕ) : ℕ :=
+  ∑ j ∈ Finset.range m, (digitSum p j + 2 - p)
+
+/-- Ceiling division `⌈a / b⌉` for natural numbers (`b > 0`). -/
+def ceilDiv (a b : ℕ) : ℕ :=
+  (a + b - 1) / b
+
+/-- The sufficient dimension sum `∑_{i=0}^{p - 2q} min(i + 1, a)` of Theorem 5.7. -/
+def jointLayerSum (p q a : ℕ) : ℕ :=
+  ∑ i ∈ Finset.range (p - 2 * q + 1), min (i + 1) a
+
+/-- The quadratic bound helper `B(q) = ⌊(q + 1)^2 / 4⌋` of Theorems 10.3--10.5. -/
+def quadBound (q : ℕ) : ℕ :=
+  (q + 1) ^ 2 / 4
+
+/-! ### 2. Modules over `R = k[x_1, ..., x_h] / (x_1^p, ..., x_h^p)` and box down-sets -/
+
+/-- A module over the truncated polynomial algebra
+`R = k[x_1, ..., x_h] / (x_1^p, ..., x_h^p)` presented by `h` commuting
+linear endomorphisms whose `p`-th powers vanish. -/
+structure TruncatedPolyModule (k : Type*) [Field k] (h p : ℕ)
+    (V : Type*) [AddCommGroup V] [Module k V] where
+  /-- Action of the augmentation generators `x_i = g_i - 1`. -/
+  act : Fin h → Module.End k V
+  /-- Commutativity of the generators `x_i`. -/
+  comm : ∀ i j, act i * act j = act j * act i
+  /-- Nilpotence relation `x_i^p = 0`. -/
+  nilp : ∀ i, act i ^ p = 0
+
+namespace TruncatedPolyModule
+
+variable {k : Type*} [Field k] {h p : ℕ} {V : Type*} [AddCommGroup V] [Module k V]
+
+/-- The `t`-th radical power `J^t V`, defined recursively by
+`J^0 V = V` and `J^{t+1} V = ∑_i x_i (J^t V)`. -/
+def radPow (M : TruncatedPolyModule k h p V) : ℕ → Submodule k V
+  | 0 => ⊤
+  | t + 1 => ⨆ i : Fin h, (M.radPow t).map (M.act i)
+
+/-- The `i`-th associated graded layer dimension `g_i = dim_k (J^i V / J^{i+1} V)`. -/
+noncomputable def layerDim (M : TruncatedPolyModule k h p V) (i : ℕ) : ℕ :=
+  Module.finrank k (M.radPow i) - Module.finrank k (M.radPow (i + 1))
+
+/-- The annihilator `(0 :_V J^r)` of the `r`-th radical power in `V`. -/
+def radAnn (M : TruncatedPolyModule k h p V) : ℕ → Submodule k V
+  | 0 => ⊥
+  | r + 1 => ⨅ i : Fin h, (M.radAnn r).comap (M.act i)
+
+/-- The linear span of the augmentation generators `x_i` inside `End_k(V)`. -/
+def genSpan (M : TruncatedPolyModule k h p V) : Submodule k (Module.End k V) :=
+  Submodule.span k (Set.range M.act)
+
+theorem dualMap_pow_apply (g : Module.End k V) :
+    ∀ (n : ℕ) (φ : Module.Dual k V) (w : V),
+      ((g.dualMap ^ n) φ) w = φ ((g ^ n) w)
+  | 0, _, _ => rfl
+  | n + 1, φ, w => by
+    rw [pow_succ, pow_succ', mul_apply_eq_comp, mul_apply_eq_comp]
+    exact dualMap_pow_apply g n (g.dualMap φ) w
+
+theorem dual_comm (M : TruncatedPolyModule k h p V) (i j : Fin h) :
+    (M.act i).dualMap * (M.act j).dualMap = (M.act j).dualMap * (M.act i).dualMap := by
+  ext φ v
+  have hcomm := LinearMap.congr_fun (M.comm j i) v
+  exact congrArg φ hcomm
+
+theorem dual_nilp (M : TruncatedPolyModule k h p V) (i : Fin h) :
+    (M.act i).dualMap ^ p = 0 := by
+  ext φ v
+  rw [dualMap_pow_apply, M.nilp i]
+  exact map_zero φ
+
+/-- The contragredient (dual) module on `Module.Dual k V`, with `x_i` acting by the
+linear transpose `act_i^*`. -/
+def dual (M : TruncatedPolyModule k h p V) :
+    TruncatedPolyModule k h p (Module.Dual k V) where
+  act i := (M.act i).dualMap
+  comm := dual_comm M
+  nilp := dual_nilp M
+
+/-- Ideal powers generated by a subspace `H ⊆ genSpan M` acting on a submodule `W ⊆ V`. -/
+def subspacePow (H : Submodule k (Module.End k V)) (W : Submodule k V) : ℕ → Submodule k V
+  | 0 => W
+  | r + 1 => ⨆ f : H, (subspacePow H W r).map f.1
+
+end TruncatedPolyModule
+
+/-- A down-set in the discrete box `{0, ..., p-1}^l`. -/
+def IsBoxDownSet (l p : ℕ) (D : Finset (Fin l → ℕ)) : Prop :=
+  (∀ α ∈ D, ∀ i, α i < p) ∧
+  (∀ α ∈ D, ∀ β : Fin l → ℕ, (∀ i, β i ≤ α i) → β ∈ D)
+
+/-- An up-set in the discrete box `{0, ..., p-1}^l`. -/
+def IsBoxUpSet (l p : ℕ) (D : Finset (Fin l → ℕ)) : Prop :=
+  (∀ α ∈ D, ∀ i, α i < p) ∧
+  (∀ α ∈ D, ∀ β : Fin l → ℕ, (∀ i, α i ≤ β i) → (∀ i, β i < p) → β ∈ D)
+
+/-- The base-`p` numerical value `∑_i α_i p^i` of a box tuple `α : Fin l → ℕ`. -/
+def boxVal (l p : ℕ) (α : Fin l → ℕ) : ℕ :=
+  ∑ i : Fin l, α i * p ^ i.1
+
+/-- Total degree (coordinate sum) of a box tuple `α : Fin l → ℕ`. -/
+def boxDeg (l : ℕ) (α : Fin l → ℕ) : ℕ :=
+  ∑ i : Fin l, α i
+
+/-- Cited shadow inequality of Beelen and Datta (arXiv:1706.02114v2, Theorem 3.9 and
+Lemma 4.2), stated in reflected down-set form for the box `{0, ..., p-1}^l`:
+among all down-sets `D ⊆ {0, ..., p-1}^l` of cardinality `m`, the initial segment
+`{α : boxVal l p α < m}` maximizes the number of elements of degree at least `t`. -/
+def BeelenDattaShadowHyp (p : ℕ) : Prop :=
+  ∀ (l t : ℕ) (D : Finset (Fin l → ℕ)),
+    IsBoxDownSet l p D →
+    (D.filter (fun α => t ≤ boxDeg l α)).card ≤
+      ((Finset.range D.card).filter (fun j => t ≤ digitSum p j)).card
+
+/-! ### 3. Supercommutative graded algebras with multiplicative filtration -/
+
+/-- A finite-dimensional `ℕ`-graded supercommutative `k`-algebra equipped with a
+multiplicative ascending filtration `F_0 ⊆ F_1 ⊆ ... ⊆ F_N = M` (`N = h(p - 1)`),
+modelling `M = H^*(X; k)` with the Rüping--Stephan augmentation filtration
+(Sections 4.3 and 5). -/
+structure FilteredGradedAlgebra (k : Type*) [Field k] (h p : ℕ)
+    (M : Type*) [Ring M] [Algebra k M] where
+  /-- Cohomological grading `M = ⨁_{d ∈ ℕ} grade d`. -/
+  grade : ℕ → Submodule k M
+  /-- The grading is an internal direct sum decomposition of `M`. -/
+  grade_internal : DirectSum.IsInternal grade
+  /-- The unit lies in degree `0`. -/
+  one_mem_grade : (1 : M) ∈ grade 0
+  /-- Multiplication respects the grading. -/
+  grade_mul : ∀ i j a b, a ∈ grade i → b ∈ grade j → a * b ∈ grade (i + j)
+  /-- Even homogeneous elements are central. -/
+  even_comm : ∀ i j a b, Even i → a ∈ grade i → b ∈ grade j → a * b = b * a
+  /-- Odd homogeneous elements anticommute. -/
+  odd_anticomm : ∀ i j a b, Odd i → Odd j → a ∈ grade i → b ∈ grade j → a * b = -(b * a)
+  /-- Odd homogeneous elements have square zero. -/
+  odd_sq_zero : ∀ i a, Odd i → a ∈ grade i → a * a = 0
+  /-- Multiplicative ascending filtration `F_i M`. -/
+  F : ℕ → Submodule k M
+  /-- Monotonicity `F_i ⊆ F_j` for `i ≤ j`. -/
+  F_mono : Monotone F
+  /-- The unit has filtration weight `0`. -/
+  one_mem_F : (1 : M) ∈ F 0
+  /-- Multiplicativity `F_i M · F_j M ⊆ F_{i+j} M`. -/
+  F_mul : ∀ i j a b, a ∈ F i → b ∈ F j → a * b ∈ F (i + j)
+  /-- Top filtration bound `F_{h(p-1)} M = M`. -/
+  F_top : F (h * (p - 1)) = ⊤
+  /-- Compatibility of `F_i` with the grading: each `F_i` is spanned by its
+  homogeneous elements. -/
+  F_graded : ∀ i, F i = ⨆ d : ℕ, F i ⊓ grade d
+
+namespace FilteredGradedAlgebra
+
+variable {k : Type*} [Field k] {h p : ℕ} {M : Type*} [Ring M] [Algebra k M]
+
+/-- Positive-degree even elements of filtration weight at most `1`, `(F_1 M)^{even, >0}`. -/
+def evenWtOne (A : FilteredGradedAlgebra k h p M) : Submodule k M :=
+  ⨆ (d : ℕ) (_ : Even d) (_ : 0 < d), A.F 1 ⊓ A.grade d
+
+/-- Odd elements of filtration weight at most `r`, `(F_r M)^{odd}`. -/
+def oddWt (A : FilteredGradedAlgebra k h p M) (r : ℕ) : Submodule k M :=
+  ⨆ (d : ℕ) (_ : Odd d), A.F r ⊓ A.grade d
+
+/-- Stability of positive-degree even weight-1 classes under `p`-th powers
+(Lemma 4.5, deduced from Hatcher's reduced power identities). -/
+def EvenPowPStable (A : FilteredGradedAlgebra k h p M) : Prop :=
+  ∀ d : ℕ, Even d → 0 < d → ∀ z ∈ A.F 1 ⊓ A.grade d, z ^ p ∈ A.F 1
+
+/-- The unital subalgebra generated by a subspace `U ⊆ M` and `(F_1 M)^{even, >0}`,
+denoted `A(U)` in Section 5.2. -/
+def genSubalgebra (A : FilteredGradedAlgebra k h p M) (U : Submodule k M) :
+    Subalgebra k M :=
+  Algebra.adjoin k ((U : Set M) ∪ (A.evenWtOne : Set M))
+
+/-- The excess filtration weight `e(U) = ∑_{r ≥ p - 1} dim_k (U / (U ∩ F_r M))`
+of Section 5.2 (finite sum cut off at `h * (p - 1)` where `F_N = ⊤`). -/
+noncomputable def excessWeight (A : FilteredGradedAlgebra k h p M)
+    (U : Submodule k M) : ℕ :=
+  ∑ r ∈ Finset.Ico (p - 1) (h * (p - 1)),
+    (Module.finrank k U - Module.finrank k (U ⊓ A.F r : Submodule k M))
+
+/-- A subspace `U ⊆ M` is graded-odd if it is spanned by homogeneous elements of odd degree. -/
+def IsGradedOdd (A : FilteredGradedAlgebra k h p M) (U : Submodule k M) : Prop :=
+  U = ⨆ (d : ℕ) (_ : Odd d), U ⊓ A.grade d
+
+end FilteredGradedAlgebra
+
+/-! ### 4. Bounded `ℤ`-graded complexes over `k[t]/(t^p)` and cyclic norms (Section 7) -/
+
+/-- A finite-dimensional `ℤ`-graded complex `(M, d)` with a degree-`0` nilpotent
+operator `X` (`X^p = 0`) commuting with the degree-`n` differential `d`. -/
+structure CyclicComplex (k : Type*) [Field k] (p : ℕ) (n : ℤ)
+    (M : Type*) [AddCommGroup M] [Module k M] where
+  /-- `ℤ`-grading of `M`. -/
+  grade : ℤ → Submodule k M
+  /-- The grading is an internal direct sum decomposition of `M`. -/
+  grade_internal : DirectSum.IsInternal grade
+  /-- Finite support of the grading (bounded complex). -/
+  supp : Finset ℤ
+  /-- Degrees outside `supp` are zero. -/
+  grade_eq_bot : ∀ j, j ∉ supp → grade j = ⊥
+  /-- Degree-`0` nilpotent action of `t ∈ k[t]/(t^p)`. -/
+  X : Module.End k M
+  /-- `X` preserves each homogeneous component. -/
+  X_grade : ∀ j v, v ∈ grade j → X v ∈ grade j
+  /-- Nilpotence `X^p = 0`. -/
+  X_nilp : X ^ p = 0
+  /-- Degree-`n` differential `d`. -/
+  d : Module.End k M
+  /-- `d` raises degree by `n`. -/
+  d_grade : ∀ j v, v ∈ grade j → d v ∈ grade (j + n)
+  /-- Square-zero condition `d^2 = 0`. -/
+  d_sq : d * d = 0
+  /-- `A`-linearity `X ∘ d = d ∘ X`. -/
+  X_comm_d : X * d = d * X
+
+namespace CyclicComplex
+
+variable {k : Type*} [Field k] {p : ℕ} {n : ℤ} {M : Type*} [AddCommGroup M] [Module k M]
+
+/-- The degree-`j` cycle submodule `ker(d) ∩ M^j`. -/
+def cyclesIn (C : CyclicComplex k p n M) (j : ℤ) : Submodule k M :=
+  LinearMap.ker C.d ⊓ C.grade j
+
+/-- The degree-`j` boundary submodule `im(d) ∩ M^j`. -/
+def boundariesIn (C : CyclicComplex k p n M) (j : ℤ) : Submodule k M :=
+  LinearMap.range C.d ⊓ C.grade j
+
+/-- Dimension of the degree-`j` homology `H^j(M, d) = (ker d ∩ M^j) / (im d ∩ M^j)`. -/
+noncomputable def homologyDim (C : CyclicComplex k p n M) (j : ℤ) : ℕ :=
+  Module.finrank k (C.cyclesIn j) - Module.finrank k (C.boundariesIn j)
+
+/-- Exactness of `(M, d)` in degree `j`: every cycle in `M^j` is a boundary. -/
+def IsExactAt (C : CyclicComplex k p n M) (j : ℤ) : Prop :=
+  C.cyclesIn j ≤ C.boundariesIn j
+
+/-- Exactness of `(M, d)` in all degrees: `ker d ≤ range d`. -/
+def IsExact (C : CyclicComplex k p n M) : Prop :=
+  LinearMap.ker C.d ≤ LinearMap.range C.d
+
+/-- The norm image submodule `D = X^{p-1} M`. -/
+def normImage (C : CyclicComplex k p n M) : Submodule k M :=
+  LinearMap.range (C.X ^ (p - 1))
+
+/-- Degree-`j` cycles inside the norm image `D = X^{p-1} M`. -/
+def normCyclesIn (C : CyclicComplex k p n M) (j : ℤ) : Submodule k M :=
+  LinearMap.ker C.d ⊓ C.normImage ⊓ C.grade j
+
+/-- Degree-`j` boundaries inside the norm image: `d(X^{p-1} M) ∩ M^j`. -/
+def normBoundariesIn (C : CyclicComplex k p n M) (j : ℤ) : Submodule k M :=
+  C.normImage.map C.d ⊓ C.grade j
+
+/-- Dimension of the degree-`j` homology `H^j(X^{p-1} M, d)`. -/
+noncomputable def normHomologyDim (C : CyclicComplex k p n M) (j : ℤ) : ℕ :=
+  Module.finrank k (C.normCyclesIn j) - Module.finrank k (C.normBoundariesIn j)
+
+/-- Exactness of the induced complex on the norm image `X^{p-1} M`. -/
+def IsNormExact (C : CyclicComplex k p n M) : Prop :=
+  LinearMap.ker C.d ⊓ C.normImage ≤ C.normImage.map C.d
+
+/-- The `a`-th Jordan-block numerator `ker X ∩ X^{a-1} M` (`1 ≤ a < p`). -/
+def blockNum (C : CyclicComplex k p n M) (a : ℕ) : Submodule k M :=
+  LinearMap.ker C.X ⊓ LinearMap.range (C.X ^ (a - 1))
+
+/-- The `a`-th Jordan-block denominator `ker X ∩ X^a M` (`1 ≤ a < p`). -/
+def blockDen (C : CyclicComplex k p n M) (a : ℕ) : Submodule k M :=
+  LinearMap.ker C.X ⊓ LinearMap.range (C.X ^ a)
+
+/-- The cyclic norm homotopy operator `N_X(H) = ∑_{i=0}^{p-1} X^i H X^{p-1-i}`. -/
+def cyclicNormOp (X H : Module.End k M) (p : ℕ) : Module.End k M :=
+  ∑ i ∈ Finset.range p, X ^ i * H * X ^ (p - 1 - i)
+
+/-- The cyclic norm homotopy identity of Proposition 7.5:
+`B d + d B = c · 1_M + ∑_{i=0}^{p-1} X^i H X^{p-1-i}` with `c ≠ 0`. -/
+structure NormHomotopyData (C : CyclicComplex k p n M) where
+  /-- Degree-`(-n)` `A`-linear homotopy `B`. -/
+  B : Module.End k M
+  /-- `B` lowers degree by `n`. -/
+  B_grade : ∀ j v, v ∈ C.grade j → B v ∈ C.grade (j - n)
+  /-- `B` commutes with `X`. -/
+  X_comm_B : C.X * B = B * C.X
+  /-- Degree-`0` `k`-linear map `H`. -/
+  H : Module.End k M
+  /-- `H` preserves degree. -/
+  H_grade : ∀ j v, v ∈ C.grade j → H v ∈ C.grade j
+  /-- Nonzero scalar `c ∈ k`. -/
+  c : k
+  hc : c ≠ 0
+  /-- The homotopy identity `B d + d B = c · 1 + N_X(H)`. -/
+  homotopy_eq : B * C.d + C.d * B = c • (1 : Module.End k M) + cyclicNormOp C.X H p
+
+end CyclicComplex
+
+/-! ### 5. Graded exterior-algebra modules for rank-one freeness detection (Theorem 7.1) -/
+
+/-- A finite-dimensional `ℤ`-graded module `M` over the exterior algebra `Λ V`
+generated by a finite-dimensional space `V` of odd degree `n`. -/
+structure ExteriorGradedModule (k : Type*) [Field k] (n : ℤ)
+    (V M : Type*) [AddCommGroup V] [Module k V] [AddCommGroup M] [Module k M] where
+  /-- `ℤ`-grading of `M`. -/
+  grade : ℤ → Submodule k M
+  /-- The grading is an internal direct sum decomposition of `M`. -/
+  grade_internal : DirectSum.IsInternal grade
+  /-- Finite support of the grading. -/
+  supp : Finset ℤ
+  /-- Degrees outside `supp` vanish. -/
+  grade_eq_bot : ∀ j, j ∉ supp → grade j = ⊥
+  /-- Linear action `y ↦ m_y` of `V` on `M`. -/
+  act : V →ₗ[k] Module.End k M
+  /-- Each `m_y` raises degree by `n`. -/
+  act_grade : ∀ y j v, v ∈ grade j → act y v ∈ grade (j + n)
+  /-- Each `m_y` squares to zero (exterior relation). -/
+  act_sq_zero : ∀ y, act y * act y = 0
+
+namespace ExteriorGradedModule
+
+variable {k : Type*} [Field k] {n : ℤ} {V M : Type*}
+  [AddCommGroup V] [Module k V] [AddCommGroup M] [Module k M]
+
+/-- Euler characteristic `χ(M) = ∑_{j ∈ supp} (-1)^j dim_k M^j`. -/
+noncomputable def eulerChar (E : ExteriorGradedModule k n V M) : ℤ :=
+  ∑ j ∈ E.supp, (if Even j then (1 : ℤ) else -1) * (Module.finrank k (E.grade j) : ℤ)
+
+/-- Exactness of multiplication by `y ∈ V` at degree `j`. -/
+def IsExactAt (E : ExteriorGradedModule k n V M) (y : V) (j : ℤ) : Prop :=
+  LinearMap.ker (E.act y) ⊓ E.grade j ≤ LinearMap.range (E.act y) ⊓ E.grade j
+
+/-- Global exactness (acyclicity) of multiplication by `y ∈ V` on `M`. -/
+def IsAcyclic (E : ExteriorGradedModule k n V M) (y : V) : Prop :=
+  LinearMap.ker (E.act y) ≤ LinearMap.range (E.act y)
+
+/-- Ordered exterior word operator `∏_{i ∈ S} m_{b i}` for a basis `b : Fin s → V`. -/
+def wordOp {s : ℕ} (E : ExteriorGradedModule k n V M) (b : Fin s → V)
+    (S : Finset (Fin s)) : Module.End k M :=
+  ((List.finRange s).filter (· ∈ S)).foldr (fun i acc => E.act (b i) * acc) 1
+
+/-- `M` is free over `Λ V` (for a given ordered basis `b : Fin s → V`):
+there exists a graded subspace `Q` such that `M = ⨁_{S ⊆ Fin s} wordOp b S (Q)`
+and `wordOp b S` is injective on `Q` for every `S`. -/
+def IsFreeOverExterior {s : ℕ} (E : ExteriorGradedModule k n V M)
+    (b : Fin s → V) : Prop :=
+  ∃ Q : Submodule k M,
+    (Q = ⨆ j : ℤ, Q ⊓ E.grade j) ∧
+    DirectSum.IsInternal (fun S : Finset (Fin s) => Q.map (E.wordOp b S)) ∧
+    ∀ S : Finset (Fin s), ∀ q ∈ Q, E.wordOp b S q = 0 → q = 0
+
+end ExteriorGradedModule
+
+end CarlssonOddPrime
